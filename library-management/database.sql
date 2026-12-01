@@ -1,0 +1,6 @@
+CREATE DATABASE IF NOT EXISTS library_management;USE library_management;
+CREATE TABLE IF NOT EXISTS books(id INT AUTO_INCREMENT PRIMARY KEY,title VARCHAR(200) NOT NULL,author VARCHAR(150) NOT NULL,isbn VARCHAR(50),category VARCHAR(100),quantity INT NOT NULL DEFAULT 1,issued INT NOT NULL DEFAULT 0,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS members(id INT AUTO_INCREMENT PRIMARY KEY,name VARCHAR(150) NOT NULL,email VARCHAR(150),phone VARCHAR(50),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS loans(id INT AUTO_INCREMENT PRIMARY KEY,book_id INT NOT NULL,member_id INT NOT NULL,issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,due_date DATE NOT NULL,returned_at DATETIME NULL,FOREIGN KEY(book_id) REFERENCES books(id),FOREIGN KEY(member_id) REFERENCES members(id));
+INSERT INTO books(title,author,isbn,category,quantity) VALUES('Clean Code','Robert C. Martin','9780132350884','Software',4),('The Pragmatic Programmer','David Thomas','9780135957059','Software',3),('Introduction to Algorithms','Thomas H. Cormen','9780262046305','Computer Science',2);
+INSERT INTO members(name,email,phone) VALUES('Demo Member','demo@example.com','03000000000');
