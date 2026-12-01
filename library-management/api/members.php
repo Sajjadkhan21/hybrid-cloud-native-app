@@ -1,0 +1,2 @@
+<?php
+header('Content-Type: application/json');require '../config/database.php';if($_SERVER['REQUEST_METHOD']==='GET'){echo json_encode($pdo->query('SELECT * FROM members ORDER BY id DESC')->fetchAll());exit;}$d=json_decode(file_get_contents('php://input'),true)??[];$s=$pdo->prepare('INSERT INTO members(name,email,phone) VALUES(?,?,?)');$s->execute([$d['name'],$d['email']??'',$d['phone']??'']);echo json_encode(['success'=>1]);
