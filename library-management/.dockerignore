@@ -1,5 +1,5 @@
 .git
-.env
+.env // this one
 .env*
 *.log
 .DS_Store
