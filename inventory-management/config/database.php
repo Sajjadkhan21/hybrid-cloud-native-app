@@ -1,15 +1,30 @@
-<?php
-declare(strict_types=1);
 
-$host = getenv('DB_HOST') ?: 'cloud-spark-db';
+<?php
+
+$host = getenv('DB_HOST') ?: '';
 $user = getenv('DB_USER') ?: '';
 $pass = getenv('DB_PASS') ?: '';
-$db = getenv('DB_NAME') ?: 'inventory_management';
-$charset = 'utf8mb4';
+$db   = getenv('DB_NAME') ?: 'neondb';
+$port = getenv('DB_PORT') ?: '5432';
+
+$endpoint = 'ep-bitter-night-bi5fhcal-pooler';
+
+if ($host === '' || $user === '' || $pass === '') {
+    http_response_code(500);
+
+    echo json_encode([
+        'success' => false,
+        'message' => 'Database configuration is missing.'
+    ]);
+
+    exit;
+}
 
 try {
+    $dsn = "pgsql:host={$host};port={$port};dbname={$db};sslmode=require;options='endpoint={$endpoint}'";
+
     $pdo = new PDO(
-        "mysql:host=$host;dbname=$db;charset=$charset",
+        $dsn,
         $user,
         $pass,
         [
@@ -18,12 +33,20 @@ try {
             PDO::ATTR_EMULATE_PREPARES => false
         ]
     );
+
+    // Use the public schema for Inventory Management
+    $pdo->exec('SET search_path TO public');
+
 } catch (PDOException $e) {
+
+    error_log('Inventory database connection failed: ' . $e->getMessage());
+
     http_response_code(500);
-    header('Content-Type: application/json; charset=utf-8');
+
     echo json_encode([
         'success' => false,
         'message' => 'Database connection failed.'
     ]);
+
     exit;
 }

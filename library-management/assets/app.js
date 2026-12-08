@@ -1,1 +1,338 @@
-const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function api(path,opt={}){let r=await fetch('api/'+path,opt),d=await r.json();if(!r.ok)throw Error(d.error||'Request error');return d}function toast(s){$('#toast').textContent=s;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),2500)}async function loadBooks(){let b=await api('books.php?q='+encodeURIComponent($('#search').value)+'&status='+$('#filter').value);$('#rows').innerHTML=b.map(x=>`<tr><td>${esc(x.title)}<small>${esc(x.category)}</small></td><td>${esc(x.author)}</td><td>${esc(x.isbn)}</td><td>${x.available}/${x.quantity}</td><td>${x.available?'Available':'Issued'}</td><td><button class="alt" onclick='editBook(${JSON.stringify(x)})'>Edit</button> <button class="alt" onclick='issueBook(${x.id})' ${x.available<1?'disabled':''}>Issue</button> <button class="warn" onclick='deleteBook(${x.id})'>Delete</button></td></tr>`).join('')||'<tr><td colspan=6>No books found</td></tr>';let all=await api('books.php');$('#total').textContent=all.reduce((n,x)=>n+ +x.quantity,0);$('#available').textContent=all.reduce((n,x)=>n+ +x.available,0);$('#issued').textContent=all.reduce((n,x)=>n+ +x.issued,0)}async function loadMembers(){let m=await api('members.php');$('#members').textContent=m.length;$('#memberRows').innerHTML=m.map(x=>`<p class="item"><b>${esc(x.name)}</b><small>${esc(x.email||x.phone||'')}</small></p>`).join('')||'No members';$('#memberSelect').innerHTML=m.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}async function loadLoans(){let l=await api('loans.php');$('#loanRows').innerHTML=l.map(x=>`<div class="item"><span><b>${esc(x.book)}</b><small>${esc(x.member)} · due ${esc(x.due_date)}</small></span>${x.returned_at?'Returned':`<button class="alt" onclick="returnLoan(${x.id})">Return</button>`}</div>`).join('')||'No loans yet'}function refresh(){loadBooks();loadMembers();loadLoans()}function bookForm(b={}){formType='book';$('#formTitle').textContent=b.id?'Edit Book':'Add Book';$('#formFields').innerHTML=`<input type=hidden name=id value="${b.id||''}"><label>Title<input name=title required value="${esc(b.title||'')}"></label><label>Author<input name=author required value="${esc(b.author||'')}"></label><label>ISBN<input name=isbn value="${esc(b.isbn||'')}"></label><label>Category<input name=category value="${esc(b.category||'')}"></label><label>Quantity<input name=quantity type=number min=1 required value="${b.quantity||1}"></label>`;$('#dlg').showModal()}function editBook(b){bookForm(b)}function memberForm(){formType='member';$('#formTitle').textContent='Add Member';$('#formFields').innerHTML='<label>Name<input name=name required></label><label>Email<input name=email type=email></label><label>Phone<input name=phone></label>';$('#dlg').showModal()}let formType='book';$('#form').onsubmit=async e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target));try{if(formType==='book'){let m=d.id?'PUT':'POST';await api('books.php',{method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})}else await api('members.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});$('#dlg').close();refresh();toast('Saved successfully')}catch(x){toast(x.message)}};async function deleteBook(id){if(confirm('Delete this book?'))try{await api('books.php?id='+id,{method:'DELETE'});refresh();toast('Deleted')}catch(e){toast(e.message)}}async function issueBook(id){let members=await api('members.php');if(!members.length){toast('Add a member first');return}let member=prompt('Enter member ID:\n'+members.map(m=>m.id+': '+m.name).join('\n'));let due=prompt('Due date YYYY-MM-DD',new Date(Date.now()+14*86400000).toISOString().slice(0,10));if(!member||!due)return;try{await api('loans.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'issue',book_id:id,member_id:member,due_date:due})});refresh();toast('Issued')}catch(e){toast(e.message)}}async function returnLoan(id){try{await api('loans.php',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'return',id})});refresh();toast('Returned')}catch(e){toast(e.message)}}refresh();
+
+const $ = s => document.querySelector(s);
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+}[c]));
+
+async function api(path, opt = {}) {
+    const response = await fetch('api/' + path, opt);
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw Error(data.error || 'Request error');
+    }
+
+    return data;
+}
+
+function toast(message) {
+    $('#toast').textContent = message;
+    $('#toast').classList.add('show');
+
+    setTimeout(() => {
+        $('#toast').classList.remove('show');
+    }, 2500);
+}
+
+// LOAD BOOKS
+async function loadBooks() {
+    try {
+        const books = await api(
+            'books.php?q=' +
+            encodeURIComponent($('#search').value) +
+            '&status=' + $('#filter').value
+        );
+
+        $('#rows').innerHTML = books.map(book => `
+            <tr>
+                <td>
+                    ${esc(book.title)}
+                    <small>${esc(book.category)}</small>
+                </td>
+                <td>${esc(book.author)}</td>
+                <td>${esc(book.isbn)}</td>
+                <td>${book.available}/${book.quantity}</td>
+                <td>${book.available > 0 ? 'Available' : 'Issued'}</td>
+                <td>
+                    <button class="alt"
+                        onclick='editBook(${JSON.stringify(book)})'>
+                        Edit
+                    </button>
+
+                    <button class="alt"
+                        onclick="issueBook(${book.id})"
+                        ${book.available < 1 ? 'disabled' : ''}>
+                        Issue
+                    </button>
+
+                    <button class="warn"
+                        onclick="deleteBook(${book.id})">
+                        Delete
+                    </button>
+                </td>
+            </tr>
+        `).join('') || '<tr><td colspan="6">No books found</td></tr>';
+
+        const allBooks = await api('books.php');
+
+        $('#total').textContent =
+            allBooks.reduce((total, book) => total + Number(book.quantity), 0);
+
+        $('#available').textContent =
+            allBooks.reduce((total, book) => total + Number(book.available), 0);
+
+        $('#issued').textContent =
+            allBooks.reduce((total, book) => total + Number(book.issued), 0);
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// LOAD MEMBERS
+async function loadMembers() {
+    try {
+        const members = await api('members.php');
+
+        $('#members').textContent = members.length;
+
+        $('#memberRows').innerHTML = members.map(member => `
+            <p class="item">
+                <b>${esc(member.name)}</b>
+                <small>${esc(member.email || member.phone || '')}</small>
+            </p>
+        `).join('') || 'No members';
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// LOAD LOANS
+async function loadLoans() {
+    try {
+        const loans = await api('loans.php');
+
+        $('#loanRows').innerHTML = loans.map(loan => `
+            <div class="item">
+                <span>
+                    <b>${esc(loan.book)}</b>
+                    <small>
+                        ${esc(loan.member)} · due ${esc(loan.due_date)}
+                    </small>
+                </span>
+
+                ${loan.returned_at
+                    ? 'Returned'
+                    : `<button class="alt"
+                        onclick="returnLoan(${loan.id})">
+                        Return
+                    </button>`
+                }
+            </div>
+        `).join('') || 'No loans yet';
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// REFRESH ALL SECTIONS
+function refresh() {
+    loadBooks();
+    loadMembers();
+    loadLoans();
+}
+
+// BOOK FORM
+let formType = 'book';
+
+function bookForm(book = {}) {
+    formType = 'book';
+
+    $('#formTitle').textContent =
+        book.id ? 'Edit Book' : 'Add Book';
+
+    $('#formFields').innerHTML = `
+        <input type="hidden" name="id" value="${book.id || ''}">
+
+        <label>
+            Title
+            <input name="title" required value="${esc(book.title || '')}">
+        </label>
+
+        <label>
+            Author
+            <input name="author" required value="${esc(book.author || '')}">
+        </label>
+
+        <label>
+            ISBN
+            <input name="isbn" value="${esc(book.isbn || '')}">
+        </label>
+
+        <label>
+            Category
+            <input name="category" value="${esc(book.category || '')}">
+        </label>
+
+        <label>
+            Quantity
+            <input name="quantity" type="number" min="1"
+                required value="${book.quantity || 1}">
+        </label>
+    `;
+
+    $('#dlg').showModal();
+}
+
+function editBook(book) {
+    bookForm(book);
+}
+
+// MEMBER FORM
+function memberForm() {
+    formType = 'member';
+
+    $('#formTitle').textContent = 'Add Member';
+
+    $('#formFields').innerHTML = `
+        <label>
+            Name
+            <input name="name" required>
+        </label>
+
+        <label>
+            Email
+            <input name="email" type="email">
+        </label>
+
+        <label>
+            Phone
+            <input name="phone">
+        </label>
+    `;
+
+    $('#dlg').showModal();
+}
+
+// SAVE BOOK OR MEMBER
+$('#form').onsubmit = async event => {
+    event.preventDefault();
+
+    const data = Object.fromEntries(new FormData(event.target));
+
+    try {
+        if (formType === 'book') {
+            const method = data.id ? 'PUT' : 'POST';
+
+            await api('books.php', {
+                method,
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+
+        } else {
+            await api('members.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+        }
+
+        $('#dlg').close();
+        refresh();
+        toast('Saved successfully');
+
+    } catch (error) {
+        toast(error.message);
+    }
+};
+
+// DELETE BOOK
+async function deleteBook(id) {
+    if (!confirm('Delete this book?')) return;
+
+    try {
+        await api('books.php?id=' + id, {
+            method: 'DELETE'
+        });
+
+        refresh();
+        toast('Deleted');
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// ISSUE BOOK
+async function issueBook(id) {
+    try {
+        const members = await api('members.php');
+
+        if (!members.length) {
+            toast('Add a member first');
+            return;
+        }
+
+        const member = prompt(
+            'Enter member ID:\n' +
+            members.map(m => m.id + ': ' + m.name).join('\n')
+        );
+
+        if (!member) return;
+
+        const dueDate = prompt(
+            'Due date YYYY-MM-DD',
+            new Date(Date.now() + 14 * 86400000)
+                .toISOString()
+                .slice(0, 10)
+        );
+
+        if (!dueDate) return;
+
+        await api('loans.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                action: 'issue',
+                book_id: id,
+                member_id: member,
+                due_date: dueDate
+            })
+        });
+
+        refresh();
+        toast('Issued');
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// RETURN BOOK
+async function returnLoan(id) {
+    try {
+        await api('loans.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                action: 'return',
+                id: id
+            })
+        });
+
+        refresh();
+        toast('Returned');
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// INITIAL LOAD
+refresh();
