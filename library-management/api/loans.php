@@ -1,15 +1,13 @@
-
 <?php
 
 header('Content-Type: application/json');
-
 require_once '../config/database.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 
 try {
 
-    // GET: Fetch all loans with book and member details
+    // GET LOAN HISTORY
     if ($method === 'GET') {
 
         $stmt = $pdo->query("
@@ -27,207 +25,141 @@ try {
         exit;
     }
 
-    // Only POST is supported for issue and return actions
-    if ($method !== 'POST') {
-        http_response_code(405);
+    // ISSUE OR RETURN BOOK
+    if ($method === 'POST') {
 
-        echo json_encode([
-            'error' => 'Method not allowed.'
-        ]);
+        $data = json_decode(file_get_contents('php://input'), true) ?? [];
+        $action = $data['action'] ?? '';
 
-        exit;
-    }
+        // ISSUE BOOK
+        if ($action === 'issue') {
 
-    $data = json_decode(file_get_contents('php://input'), true) ?? [];
+            $bookId = (int)($data['book_id'] ?? 0);
+            $memberId = (int)($data['member_id'] ?? 0);
+            $dueDate = $data['due_date'] ?? '';
 
-    // ISSUE BOOK
-    if (($data['action'] ?? '') === 'issue') {
-
-        $bookId = (int)($data['book_id'] ?? 0);
-        $memberId = (int)($data['member_id'] ?? 0);
-        $dueDate = $data['due_date'] ?? '';
-
-        if ($bookId <= 0 || $memberId <= 0 || $dueDate === '') {
-            http_response_code(400);
-
-            echo json_encode([
-                'error' => 'Book, member and due date are required.'
-            ]);
-
-            exit;
-        }
-
-        $pdo->beginTransaction();
-
-        try {
-
-            // Lock the selected book while issuing
-            $stmt = $pdo->prepare("
-                SELECT quantity, issued
-                FROM books
-                WHERE id = ?
-                FOR UPDATE
-            ");
-
-            $stmt->execute([$bookId]);
-
-            $book = $stmt->fetch();
-
-            if (!$book) {
-                throw new Exception('Book not found.');
+            if ($bookId < 1 || $memberId < 1 || !$dueDate) {
+                http_response_code(400);
+                echo json_encode([
+                    'error' => 'Book, member and due date are required.'
+                ]);
+                exit;
             }
 
-            if ((int)$book['issued'] >= (int)$book['quantity']) {
-                throw new Exception('No available copy.');
+            $date = DateTime::createFromFormat('Y-m-d', $dueDate);
+
+            if (!$date || $date->format('Y-m-d') !== $dueDate) {
+                http_response_code(400);
+                echo json_encode([
+                    'error' => 'Invalid due date. Use YYYY-MM-DD.'
+                ]);
+                exit;
             }
 
-            // Create loan record
+            /*
+             * One atomic PostgreSQL statement:
+             * - checks member exists
+             * - checks book is available
+             * - increases issued count
+             * - creates loan record
+             */
+
             $stmt = $pdo->prepare("
+                WITH updated_book AS (
+                    UPDATE books
+                    SET issued = issued + 1
+                    WHERE id = ?
+                      AND is_deleted = FALSE
+                      AND issued < quantity
+                      AND EXISTS (
+                          SELECT 1
+                          FROM members
+                          WHERE id = ?
+                      )
+                    RETURNING id
+                )
                 INSERT INTO loans (book_id, member_id, due_date)
-                VALUES (?, ?, ?)
+                SELECT id, ?, ?
+                FROM updated_book
+                RETURNING id
             ");
 
             $stmt->execute([
                 $bookId,
                 $memberId,
+                $memberId,
                 $dueDate
             ]);
 
-            // Increase issued book count
-            $stmt = $pdo->prepare("
-                UPDATE books
-                SET issued = issued + 1
-                WHERE id = ?
-            ");
+            $loanId = $stmt->fetchColumn();
 
-            $stmt->execute([$bookId]);
-
-            $pdo->commit();
-
-            echo json_encode([
-                'success' => 1
-            ]);
-
-        } catch (Throwable $e) {
-
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            if (!$loanId) {
+                http_response_code(409);
+                echo json_encode([
+                    'error' => 'Book is unavailable, or the member does not exist.'
+                ]);
+                exit;
             }
 
-            http_response_code(400);
-
             echo json_encode([
-                'error' => $e->getMessage()
+                'success' => 1,
+                'loan_id' => $loanId
             ]);
-        }
-
-        exit;
-    }
-
-    // RETURN BOOK
-    if (($data['action'] ?? '') === 'return') {
-
-        $loanId = (int)($data['id'] ?? 0);
-
-        if ($loanId <= 0) {
-            http_response_code(400);
-
-            echo json_encode([
-                'error' => 'Valid loan ID is required.'
-            ]);
-
             exit;
         }
 
-        $pdo->beginTransaction();
+        // RETURN BOOK
+        if ($action === 'return') {
 
-        try {
+            $loanId = (int)($data['id'] ?? 0);
 
-            // Lock the loan record to prevent duplicate returns
             $stmt = $pdo->prepare("
-                SELECT book_id
-                FROM loans
-                WHERE id = ?
-                AND returned_at IS NULL
-                FOR UPDATE
+                WITH returned_loan AS (
+                    UPDATE loans
+                    SET returned_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                      AND returned_at IS NULL
+                    RETURNING book_id
+                ),
+                updated_book AS (
+                    UPDATE books
+                    SET issued = GREATEST(issued - 1, 0)
+                    WHERE id IN (
+                        SELECT book_id FROM returned_loan
+                    )
+                    RETURNING id
+                )
+                SELECT id FROM updated_book
             ");
 
             $stmt->execute([$loanId]);
 
-            $loan = $stmt->fetch();
-
-            if (!$loan) {
-                throw new Exception('Already returned or loan not found.');
+            if (!$stmt->fetchColumn()) {
+                http_response_code(409);
+                echo json_encode([
+                    'error' => 'Loan not found or already returned.'
+                ]);
+                exit;
             }
 
-            // Mark loan as returned
-            $stmt = $pdo->prepare("
-                UPDATE loans
-                SET returned_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                AND returned_at IS NULL
-            ");
-
-            $stmt->execute([$loanId]);
-
-            if ($stmt->rowCount() !== 1) {
-                throw new Exception('Unable to return this book.');
-            }
-
-            // Decrease issued book count
-            $stmt = $pdo->prepare("
-                UPDATE books
-                SET issued = issued - 1
-                WHERE id = ?
-                AND issued > 0
-            ");
-
-            $stmt->execute([$loan['book_id']]);
-
-            if ($stmt->rowCount() !== 1) {
-                throw new Exception('Book issued count could not be updated.');
-            }
-
-            $pdo->commit();
-
-            echo json_encode([
-                'success' => 1
-            ]);
-
-        } catch (Throwable $e) {
-
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-
-            http_response_code(400);
-
-            echo json_encode([
-                'error' => $e->getMessage()
-            ]);
+            echo json_encode(['success' => 1]);
+            exit;
         }
 
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid loan action.']);
         exit;
     }
 
-    // Invalid action
-    http_response_code(400);
-
-    echo json_encode([
-        'error' => 'Invalid action. Use issue or return.'
-    ]);
+    http_response_code(405);
+    echo json_encode(['error' => 'Method not allowed.']);
 
 } catch (Throwable $e) {
-
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
 
     error_log('Library loans API error: ' . $e->getMessage());
 
     http_response_code(500);
-
     echo json_encode([
-        'error' => 'A database operation failed.'
+        'error' => 'Loan operation failed.'
     ]);
 }

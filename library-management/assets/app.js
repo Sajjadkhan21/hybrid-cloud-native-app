@@ -32,11 +32,15 @@ function toast(message) {
 // LOAD BOOKS
 async function loadBooks() {
     try {
+        const status = $('#filter').value;
+
         const books = await api(
             'books.php?q=' +
             encodeURIComponent($('#search').value) +
-            '&status=' + $('#filter').value
+            '&status=' + encodeURIComponent(status)
         );
+
+        const archived = status === 'archived';
 
         $('#rows').innerHTML = books.map(book => `
             <tr>
@@ -47,37 +51,59 @@ async function loadBooks() {
                 <td>${esc(book.author)}</td>
                 <td>${esc(book.isbn)}</td>
                 <td>${book.available}/${book.quantity}</td>
-                <td>${book.available > 0 ? 'Available' : 'Issued'}</td>
                 <td>
-                    <button class="alt"
-                        onclick='editBook(${JSON.stringify(book)})'>
-                        Edit
-                    </button>
+                    ${archived
+                        ? 'Archived'
+                        : (book.available > 0 ? 'Available' : 'Issued')
+                    }
+                </td>
+                <td>
+                    ${archived ? `
+                        <button class="alt"
+                            onclick="restoreBook(${book.id})">
+                            Restore
+                        </button>
+                    ` : `
+                        <button class="alt"
+                            onclick='editBook(${JSON.stringify(book)})'>
+                            Edit
+                        </button>
 
-                    <button class="alt"
-                        onclick="issueBook(${book.id})"
-                        ${book.available < 1 ? 'disabled' : ''}>
-                        Issue
-                    </button>
+                        <button class="alt"
+                            onclick="issueBook(${book.id})"
+                            ${book.available < 1 ? 'disabled' : ''}>
+                            Issue
+                        </button>
 
-                    <button class="warn"
-                        onclick="deleteBook(${book.id})">
-                        Delete
-                    </button>
+                        <button class="warn"
+                            onclick="deleteBook(${book.id})">
+                            Delete
+                        </button>
+                    `}
                 </td>
             </tr>
         `).join('') || '<tr><td colspan="6">No books found</td></tr>';
 
+        // Dashboard statistics exclude archived books
         const allBooks = await api('books.php');
 
         $('#total').textContent =
-            allBooks.reduce((total, book) => total + Number(book.quantity), 0);
+            allBooks.reduce(
+                (total, book) => total + Number(book.quantity),
+                0
+            );
 
         $('#available').textContent =
-            allBooks.reduce((total, book) => total + Number(book.available), 0);
+            allBooks.reduce(
+                (total, book) => total + Number(book.available),
+                0
+            );
 
         $('#issued').textContent =
-            allBooks.reduce((total, book) => total + Number(book.issued), 0);
+            allBooks.reduce(
+                (total, book) => total + Number(book.issued),
+                0
+            );
 
     } catch (error) {
         toast(error.message);
@@ -248,17 +274,45 @@ $('#form').onsubmit = async event => {
     }
 };
 
-// DELETE BOOK
+// DELETE OR ARCHIVE BOOK
 async function deleteBook(id) {
-    if (!confirm('Delete this book?')) return;
+    if (!confirm('Delete or archive this book?')) return;
 
     try {
-        await api('books.php?id=' + id, {
+        const result = await api('books.php?id=' + id, {
             method: 'DELETE'
         });
 
         refresh();
-        toast('Deleted');
+
+        toast(
+            result.action === 'archived'
+                ? 'Book archived. You can restore it later.'
+                : 'Book deleted.'
+        );
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+// RESTORE ARCHIVED BOOK
+async function restoreBook(id) {
+    if (!confirm('Restore this book to the catalog?')) return;
+
+    try {
+        await api('books.php?action=restore&id=' + id, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        });
+
+        $('#filter').value = '';
+        refresh();
+
+        toast('Book restored successfully.');
 
     } catch (error) {
         toast(error.message);
@@ -305,7 +359,7 @@ async function issueBook(id) {
         });
 
         refresh();
-        toast('Issued');
+        toast('Book issued successfully');
 
     } catch (error) {
         toast(error.message);
@@ -327,7 +381,7 @@ async function returnLoan(id) {
         });
 
         refresh();
-        toast('Returned');
+        toast('Book returned successfully');
 
     } catch (error) {
         toast(error.message);

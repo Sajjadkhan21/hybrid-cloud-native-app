@@ -1,26 +1,30 @@
 <?php
 
 header('Content-Type: application/json');
-
 require_once '../config/database.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 
 try {
 
+    // GET BOOKS
     if ($method === 'GET') {
 
         $q = '%' . ($_GET['q'] ?? '') . '%';
+        $status = $_GET['status'] ?? '';
+
+        $archiveCondition = ($status === 'archived') ? 'TRUE' : 'FALSE';
 
         $sql = "
             SELECT *,
                    (quantity - issued) AS available
             FROM books
-            WHERE (
-                title ILIKE ?
-                OR author ILIKE ?
-                OR isbn ILIKE ?
-            )
+            WHERE is_deleted = $archiveCondition
+              AND (
+                  title ILIKE ?
+                  OR author ILIKE ?
+                  OR isbn ILIKE ?
+              )
             ORDER BY id DESC
         ";
 
@@ -29,19 +33,17 @@ try {
 
         $books = $stmt->fetchAll();
 
-        $status = $_GET['status'] ?? '';
-
         if ($status === 'available') {
             $books = array_values(array_filter(
                 $books,
-                fn($book) => $book['available'] > 0
+                fn($book) => (int)$book['available'] > 0
             ));
         }
 
         if ($status === 'issued') {
             $books = array_values(array_filter(
                 $books,
-                fn($book) => $book['issued'] > 0
+                fn($book) => (int)$book['issued'] > 0
             ));
         }
 
@@ -51,7 +53,36 @@ try {
 
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
 
+    // ADD BOOK OR RESTORE ARCHIVED BOOK
     if ($method === 'POST') {
+
+        if (($_GET['action'] ?? '') === 'restore') {
+
+            $id = (int)($_GET['id'] ?? 0);
+
+            $stmt = $pdo->prepare("
+                UPDATE books
+                SET is_deleted = FALSE
+                WHERE id = ?
+                  AND is_deleted = TRUE
+            ");
+
+            $stmt->execute([$id]);
+
+            if (!$stmt->rowCount()) {
+                http_response_code(404);
+                echo json_encode([
+                    'error' => 'Archived book not found.'
+                ]);
+            } else {
+                echo json_encode([
+                    'success' => 1,
+                    'action' => 'restored'
+                ]);
+            }
+
+            exit;
+        }
 
         $stmt = $pdo->prepare("
             INSERT INTO books
@@ -71,6 +102,7 @@ try {
         exit;
     }
 
+    // UPDATE BOOK
     if ($method === 'PUT') {
 
         $stmt = $pdo->prepare("
@@ -79,8 +111,9 @@ try {
                 author = ?,
                 isbn = ?,
                 category = ?,
-                quantity = ?
+                quantity = GREATEST(?, issued)
             WHERE id = ?
+              AND is_deleted = FALSE
         ");
 
         $stmt->execute([
@@ -88,7 +121,7 @@ try {
             $data['author'] ?? '',
             $data['isbn'] ?? '',
             $data['category'] ?? '',
-            (int)($data['quantity'] ?? 1),
+            max(1, (int)($data['quantity'] ?? 1)),
             (int)($data['id'] ?? 0)
         ]);
 
@@ -96,42 +129,91 @@ try {
         exit;
     }
 
+    // DELETE OR ARCHIVE BOOK
     if ($method === 'DELETE') {
 
         $id = (int)($_GET['id'] ?? 0);
 
         $stmt = $pdo->prepare("
-            DELETE FROM books
+            SELECT
+                issued,
+                EXISTS (
+                    SELECT 1
+                    FROM loans
+                    WHERE loans.book_id = books.id
+                ) AS has_history
+            FROM books
             WHERE id = ?
-            AND issued = 0
+              AND is_deleted = FALSE
         ");
 
         $stmt->execute([$id]);
+        $book = $stmt->fetch();
 
-        if (!$stmt->rowCount()) {
+        if (!$book) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Book not found.']);
+            exit;
+        }
+
+        if ((int)$book['issued'] > 0) {
             http_response_code(409);
             echo json_encode([
-                'error' => 'Cannot delete a book with active loans or a book that does not exist.'
+                'error' => 'Return all active loans before archiving this book.'
             ]);
+            exit;
+        }
+
+        if ($book['has_history']) {
+
+            $stmt = $pdo->prepare("
+                UPDATE books
+                SET is_deleted = TRUE
+                WHERE id = ?
+                  AND issued = 0
+            ");
+
+            $stmt->execute([$id]);
+
+            echo json_encode([
+                'success' => 1,
+                'action' => 'archived'
+            ]);
+
         } else {
-            echo json_encode(['success' => 1]);
+
+            $stmt = $pdo->prepare("
+                DELETE FROM books
+                WHERE id = ?
+                  AND issued = 0
+            ");
+
+            $stmt->execute([$id]);
+
+            if (!$stmt->rowCount()) {
+                http_response_code(409);
+                echo json_encode([
+                    'error' => 'Book could not be deleted.'
+                ]);
+            } else {
+                echo json_encode([
+                    'success' => 1,
+                    'action' => 'deleted'
+                ]);
+            }
         }
 
         exit;
     }
 
     http_response_code(405);
+    echo json_encode(['error' => 'Method not allowed.']);
 
-    echo json_encode([
-        'error' => 'Method not allowed.'
-    ]);
-
-} catch (PDOException $e) {
+} catch (Throwable $e) {
 
     error_log('Library books API error: ' . $e->getMessage());
 
     http_response_code(500);
-
     echo json_encode([
         'error' => 'A database operation failed.'
     ]);
