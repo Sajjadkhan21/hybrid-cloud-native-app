@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: us-east-1              # Confirm region with your teammate if not us-east-1
+  AWS_REGION: ap-south-1              # Confirm region with your teammate if not us-east-1
   MASTER_INSTANCE_ID: i-03f2fc62f667394ce
 
 jobs:
