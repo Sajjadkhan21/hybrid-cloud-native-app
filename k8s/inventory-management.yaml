@@ -1,0 +1,167 @@
+# FILE 11 - Inventory Management app + its MySQL database
+# Database: service name inventory-db
+# App: 2 replicas, image mikusafzai/inventory-management:latest
+---
+# Secret: MySQL credentials for inventory-db
+apiVersion: v1
+kind: Secret
+metadata:
+  name: inventory-db-env
+  namespace: hybrid-app
+stringData:
+  MYSQL_ROOT_PASSWORD: "rootpass123"
+  MYSQL_DATABASE: "inventory_management"
+  MYSQL_USER: "inventory_user"
+  MYSQL_PASSWORD: "inventory_pass123"
+---
+# PersistentVolumeClaim: storage so database data survives pod restarts
+# (k3s provides it automatically through the built-in local-path storage class)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inventory-db-data
+  namespace: hybrid-app
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Deployment: MySQL database, only 1 replica (a database is not
+# replicated by simply running more copies).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-db
+  namespace: hybrid-app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # old pod must stop before new one uses the volume
+  selector:
+    matchLabels: { app: inventory-db }
+  template:
+    metadata:
+      labels: { app: inventory-db }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: inventory-db-env
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "localhost"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            # database.sql from the repo runs once, on first start
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d/01.sql
+              subPath: 01.sql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: inventory-db-data
+        - name: init
+          configMap:
+            name: inventory-sql     # created with: kubectl create configmap (see README)
+---
+# Service: internal address of the inventory-db database
+# Other pods reach it by the name "inventory-db" (DNS inside the cluster).
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-db
+  namespace: hybrid-app
+spec:
+  selector:
+    app: inventory-db
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+# Secret: environment variables for inventory-management (same values as docker-compose)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: inventory-management-env
+  namespace: hybrid-app
+stringData:
+  DB_HOST: "inventory-db"
+  DB_NAME: "inventory_management"
+  DB_USER: "inventory_user"
+  DB_PASS: "inventory_pass123"
+---
+# Deployment: runs 2 replicas of inventory-management. If one pod/node stops,
+# Kubernetes automatically starts a replacement.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-management
+  namespace: hybrid-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: inventory-management }
+  template:
+    metadata:
+      labels: { app: inventory-management }
+    spec:
+      # Spread the replicas across different nodes (worker1 / worker2)
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: inventory-management }
+      # If a node dies, evict pods after 30s (default is 5 minutes)
+      # so they are recreated on the healthy node quickly.
+      tolerations:
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      containers:
+        - name: inventory-management
+          image: mikusafzai/inventory-management:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80      # nginx.conf proxies to port 80
+          envFrom:
+            - secretRef:
+                name: inventory-management-env
+          # Readiness: pod gets traffic only when port 80 answers
+          readinessProbe:
+            tcpSocket: { port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # Liveness: pod is restarted if port 80 stops answering
+          livenessProbe:
+            tcpSocket: { port: 80 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+# Service: stable internal address for the inventory-management pods
+# Other pods reach it by the name "inventory-management" (DNS inside the cluster).
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-management
+  namespace: hybrid-app
+spec:
+  selector:
+    app: inventory-management
+  ports:
+    - port: 80
+      targetPort: 80

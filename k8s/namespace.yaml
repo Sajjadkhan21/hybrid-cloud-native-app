@@ -1,0 +1,8 @@
+# FILE 00 - Namespace
+# A namespace is a separate "folder" inside the cluster. Everything for this
+# project lives in "hybrid-app" so it stays organised and easy to delete.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hybrid-app

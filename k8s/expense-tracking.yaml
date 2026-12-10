@@ -1,0 +1,167 @@
+# FILE 10 - Expense Tracking app + its MySQL database
+# Database: service name cloud-spark-db (same as docker-compose)
+# App: 2 replicas, image mikusafzai/expense-tracking:latest
+---
+# Secret: MySQL credentials for cloud-spark-db
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cloud-spark-db-env
+  namespace: hybrid-app
+stringData:
+  MYSQL_ROOT_PASSWORD: "rootpass123"
+  MYSQL_DATABASE: "expense_tracker"
+  MYSQL_USER: "expense_user"
+  MYSQL_PASSWORD: "expense_pass123"
+---
+# PersistentVolumeClaim: storage so database data survives pod restarts
+# (k3s provides it automatically through the built-in local-path storage class)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cloud-spark-db-data
+  namespace: hybrid-app
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Deployment: MySQL database, only 1 replica (a database is not
+# replicated by simply running more copies).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloud-spark-db
+  namespace: hybrid-app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # old pod must stop before new one uses the volume
+  selector:
+    matchLabels: { app: cloud-spark-db }
+  template:
+    metadata:
+      labels: { app: cloud-spark-db }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: cloud-spark-db-env
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "localhost"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            # database.sql from the repo runs once, on first start
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d/01.sql
+              subPath: 01.sql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: cloud-spark-db-data
+        - name: init
+          configMap:
+            name: expense-sql     # created with: kubectl create configmap (see README)
+---
+# Service: internal address of the cloud-spark-db database
+# Other pods reach it by the name "cloud-spark-db" (DNS inside the cluster).
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloud-spark-db
+  namespace: hybrid-app
+spec:
+  selector:
+    app: cloud-spark-db
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+# Secret: environment variables for expense-tracking (same values as docker-compose)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: expense-tracking-env
+  namespace: hybrid-app
+stringData:
+  DB_HOST: "cloud-spark-db"
+  DB_NAME: "expense_tracker"
+  DB_USER: "expense_user"
+  DB_PASS: "expense_pass123"
+---
+# Deployment: runs 2 replicas of expense-tracking. If one pod/node stops,
+# Kubernetes automatically starts a replacement.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: expense-tracking
+  namespace: hybrid-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: expense-tracking }
+  template:
+    metadata:
+      labels: { app: expense-tracking }
+    spec:
+      # Spread the replicas across different nodes (worker1 / worker2)
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: expense-tracking }
+      # If a node dies, evict pods after 30s (default is 5 minutes)
+      # so they are recreated on the healthy node quickly.
+      tolerations:
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      containers:
+        - name: expense-tracking
+          image: mikusafzai/expense-tracking:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80      # nginx.conf proxies to port 80
+          envFrom:
+            - secretRef:
+                name: expense-tracking-env
+          # Readiness: pod gets traffic only when port 80 answers
+          readinessProbe:
+            tcpSocket: { port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # Liveness: pod is restarted if port 80 stops answering
+          livenessProbe:
+            tcpSocket: { port: 80 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+# Service: stable internal address for the expense-tracking pods
+# Other pods reach it by the name "expense-tracking" (DNS inside the cluster).
+apiVersion: v1
+kind: Service
+metadata:
+  name: expense-tracking
+  namespace: hybrid-app
+spec:
+  selector:
+    app: expense-tracking
+  ports:
+    - port: 80
+      targetPort: 80
