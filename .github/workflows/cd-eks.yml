@@ -1,0 +1,33 @@
+name: CD - AWS EKS OIDC Authentication & Deploy
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  verify-aws-oidc:
+    name: Verify AWS OIDC Connection
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+          role-session-name: GitHubActions-CloudSpark-CD
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Test AWS Connection (STS Caller Identity)
+        run: |
+          aws sts get-caller-identity
