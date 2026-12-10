@@ -1,0 +1,31 @@
+# ConfigMaps: non-secret settings for the three MySQL-based apps.
+# Passwords stay in Secrets (created from secrets.local.sh, not stored in Git).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: expense-tracking-config
+  namespace: hybrid-app
+data:
+  DB_HOST: cloud-spark-db
+  DB_NAME: expense_tracker
+  DB_USER: expense_user
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inventory-management-config
+  namespace: hybrid-app
+data:
+  DB_HOST: inventory-db
+  DB_NAME: inventory_management
+  DB_USER: inventory_user
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: library-management-config
+  namespace: hybrid-app
+data:
+  DB_HOST: library-db
+  DB_NAME: library_management
+  DB_USER: library_user
