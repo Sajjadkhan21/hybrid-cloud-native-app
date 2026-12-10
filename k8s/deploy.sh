@@ -38,6 +38,9 @@ $K -n hybrid-app create configmap expense-sql   --from-file=01.sql=expense-track
 $K -n hybrid-app create configmap inventory-sql --from-file=01.sql=inventory-management/database.sql  --dry-run=client -o yaml | $K apply -f -
 $K -n hybrid-app create configmap library-sql   --from-file=01.sql=library-management/database.sql    --dry-run=client -o yaml | $K apply -f -
 
+echo ">> Applying ConfigMaps"
+$K apply -f "$(find_file configmaps)"
+
 echo ">> Deploying apps and databases"
 $K apply -f "$(find_file expense-tracking)"
 $K apply -f "$(find_file inventory-management)"
@@ -46,6 +49,9 @@ $K apply -f "$(find_file student-info-system)"
 
 echo ">> Deploying nginx"
 $K apply -f "$(find_file nginx)"
+
+echo ">> Applying Ingress"
+$K apply -f "$(find_file ingress)"
 
 echo
 echo "Done. Watch the pods with:"

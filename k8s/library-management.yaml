@@ -2,18 +2,6 @@
 # Database: service name library-db
 # App: 2 replicas, image mikusafzai/library-management-app:latest
 ---
-# Secret: MySQL credentials for library-db
-apiVersion: v1
-kind: Secret
-metadata:
-  name: library-db-env
-  namespace: hybrid-app
-stringData:
-  MYSQL_ROOT_PASSWORD: "rootpass123"
-  MYSQL_DATABASE: "library_management"
-  MYSQL_USER: "library_user"
-  MYSQL_PASSWORD: "library_pass123"
----
 # PersistentVolumeClaim: storage so database data survives pod restarts
 # (k3s provides it automatically through the built-in local-path storage class)
 apiVersion: v1
@@ -86,18 +74,6 @@ spec:
   ports:
     - port: 3306
       targetPort: 3306
----
-# Secret: environment variables for library-management (same values as docker-compose)
-apiVersion: v1
-kind: Secret
-metadata:
-  name: library-management-env
-  namespace: hybrid-app
-stringData:
-  DB_HOST: "library-db"
-  DB_NAME: "library_management"
-  DB_USER: "library_user"
-  DB_PASS: "library_pass123"
 ---
 # Deployment: runs 2 replicas of library-management. If one pod/node stops,
 # Kubernetes automatically starts a replacement.

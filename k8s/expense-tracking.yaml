@@ -2,18 +2,6 @@
 # Database: service name cloud-spark-db (same as docker-compose)
 # App: 2 replicas, image mikusafzai/expense-tracking:latest
 ---
-# Secret: MySQL credentials for cloud-spark-db
-apiVersion: v1
-kind: Secret
-metadata:
-  name: cloud-spark-db-env
-  namespace: hybrid-app
-stringData:
-  MYSQL_ROOT_PASSWORD: "rootpass123"
-  MYSQL_DATABASE: "expense_tracker"
-  MYSQL_USER: "expense_user"
-  MYSQL_PASSWORD: "expense_pass123"
----
 # PersistentVolumeClaim: storage so database data survives pod restarts
 # (k3s provides it automatically through the built-in local-path storage class)
 apiVersion: v1
@@ -86,18 +74,6 @@ spec:
   ports:
     - port: 3306
       targetPort: 3306
----
-# Secret: environment variables for expense-tracking (same values as docker-compose)
-apiVersion: v1
-kind: Secret
-metadata:
-  name: expense-tracking-env
-  namespace: hybrid-app
-stringData:
-  DB_HOST: "cloud-spark-db"
-  DB_NAME: "expense_tracker"
-  DB_USER: "expense_user"
-  DB_PASS: "expense_pass123"
 ---
 # Deployment: runs 2 replicas of expense-tracking. If one pod/node stops,
 # Kubernetes automatically starts a replacement.

@@ -6,3 +6,7 @@
 Thumbs.db
 
 *.log
+secrets.local.sh
+secrets.local.sh
+k8s-nosecrets/
+secrets.local.sh

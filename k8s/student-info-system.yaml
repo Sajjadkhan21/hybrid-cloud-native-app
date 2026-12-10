@@ -3,17 +3,6 @@
 # App: 2 replicas, image mikusafzai/student-info-system:latest
 # This app uses one DATABASE_URL variable instead of separate DB_* variables.
 ---
-# Secret: PostgreSQL credentials
-apiVersion: v1
-kind: Secret
-metadata:
-  name: student-db-env
-  namespace: hybrid-app
-stringData:
-  POSTGRES_DB: "student_info"
-  POSTGRES_USER: "student_user"
-  POSTGRES_PASSWORD: "student_pass123"
----
 # PersistentVolumeClaim: storage so database data survives pod restarts
 # (k3s provides it automatically through the built-in local-path storage class)
 apiVersion: v1
@@ -89,15 +78,6 @@ spec:
   ports:
     - port: 5432
       targetPort: 5432
----
-# Secret: environment variables for student-info-system (same values as docker-compose)
-apiVersion: v1
-kind: Secret
-metadata:
-  name: student-info-system-env
-  namespace: hybrid-app
-stringData:
-  DATABASE_URL: "postgresql://student_user:student_pass123@student-db:5432/student_info"
 ---
 # Deployment: runs 2 replicas of student-info-system. If one pod/node stops,
 # Kubernetes automatically starts a replacement.
