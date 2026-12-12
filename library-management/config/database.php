@@ -6,7 +6,7 @@ $pass = getenv('DB_PASS') ?: '';
 $db   = getenv('DB_NAME') ?: 'neondb';
 $port = getenv('DB_PORT') ?: '5432';
 
-$endpoint = 'ep-bitter-night-bi5fhcal-pooler';
+$endpoint = getenv('DB_ENDPOINT') ?: 'ep-delicate-fire-be9g2y3l-pooler';
 
 if ($host === '' || $user === '' || $pass === '') {
     http_response_code(500);
