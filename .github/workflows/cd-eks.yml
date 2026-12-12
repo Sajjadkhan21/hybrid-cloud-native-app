@@ -41,6 +41,7 @@ jobs:
               "cd /home/ubuntu/hybrid-cloud-native-app && git pull origin main",
               "sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml create namespace hybrid-app --dry-run=client -o yaml | sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml apply -f -",
               "sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml apply -f k8s/",
+              "for f in /home/ubuntu/secrets/*.env; do name=\"$(basename \"$f\" .env)-env\"; sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml -n hybrid-app create secret generic \"$name\" --from-env-file=\"$f\" --dry-run=client -o yaml | sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml -n hybrid-app apply -f -; done",
               "sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml rollout restart deployment -n hybrid-app",
               "sudo kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml get pods -n hybrid-app"
             ]' \
