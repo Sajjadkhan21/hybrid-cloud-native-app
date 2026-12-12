@@ -19,15 +19,49 @@ data:
 
             location = / {
                 default_type text/html;
-                return 200 '<html><body style="font-family:sans-serif;padding:2rem;">
-                  <h2>Hybrid Cloud Native App</h2>
-                  <ul>
-                    <li><a href="/expense/">Expense Tracking</a></li>
-                    <li><a href="/inventory/">Inventory Management</a></li>
-                    <li><a href="/library/">Library Management</a></li>
-                    <li><a href="/students/">Student Info System</a></li>
-                  </ul>
-                </body></html>';
+                return 200 '<!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Hybrid Cloud-Native Portal</title>
+      <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem; }
+        .container { max-width: 860px; width: 100%; }
+        .badge { display: inline-block; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.75rem; }
+        h1 { font-size: 2rem; font-weight: 700; margin-bottom: 0.5rem; }
+        .subtitle { color: #94a3b8; font-size: 0.95rem; margin-bottom: 2rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; }
+        .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 1.5rem; text-decoration: none; color: inherit; transition: transform 0.15s ease, border-color 0.15s ease; display: flex; flex-direction: column; justify-content: space-between; }
+        .card:hover { transform: translateY(-3px); border-color: #38bdf8; }
+        .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+        .card h2 { font-size: 1.15rem; font-weight: 600; color: #f1f5f9; }
+        .tag { font-size: 0.72rem; padding: 0.2rem 0.55rem; border-radius: 6px; background: #0f172a; color: #38bdf8; border: 1px solid #334155; }
+        .tag.cloud { color: #34d399; border-color: rgba(52, 211, 153, 0.4); }
+        .card p { color: #94a3b8; font-size: 0.88rem; line-height: 1.45; margin-bottom: 1rem; }
+        .route { font-family: monospace; font-size: 0.82rem; color: #cbd5e1; }
+        .footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #1e293b; display: flex; justify-content: space-between; color: #64748b; font-size: 0.82rem; }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <span class="badge">AWS EC2 K3s &bull; Nginx Reverse Proxy &bull; CI/CD Automated</span>
+        <h1>Hybrid Cloud-Native Microservices</h1>
+        <p class="subtitle">Unified single-port gateway routing traffic across containerized PHP microservices and hybrid cloud/in-cluster databases.</p>
+        <div class="grid">
+          <a class="card" href="/expense/"><div><div class="card-top"><h2>Expense Tracking</h2><span class="tag cloud">Neon Cloud DB</span></div><p>Track income and expenses backed by external serverless PostgreSQL over SSL.</p></div><span class="route">Route: /expense/ &rarr;</span></a>
+          <a class="card" href="/inventory/"><div><div class="card-top"><h2>Inventory Management</h2><span class="tag">K3s PVC Storage</span></div><p>Manage product stock levels with persistent Kubernetes volume storage.</p></div><span class="route">Route: /inventory/ &rarr;</span></a>
+          <a class="card" href="/library/"><div><div class="card-top"><h2>Library Management</h2><span class="tag">Cluster Microservice</span></div><p>Catalog books, checkouts, and member records inside the K3s cluster.</p></div><span class="route">Route: /library/ &rarr;</span></a>
+          <a class="card" href="/students/"><div><div class="card-top"><h2>Student Info System</h2><span class="tag">K3s PVC Storage</span></div><p>Maintain student enrollment and academic profiles with persistent storage.</p></div><span class="route">Route: /students/ &rarr;</span></a>
+        </div>
+        <div class="footer">
+          <span>Gateway: Nginx Reverse Proxy (NodePort 30080)</span>
+          <span>Pipeline: GitHub Actions &rarr; Docker Hub &rarr; K3s</span>
+        </div>
+      </div>
+    </body>
+    </html>';
             }
 
             location /expense/ {
